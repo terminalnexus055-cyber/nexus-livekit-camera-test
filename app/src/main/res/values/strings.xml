@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nexus LiveKit Camera Test</string>
+    <string name="target_summary">Room: nexus-camera-test · LiveKit Cloud</string>
+    <string name="status_connection">Connection: %1$s</string>
+    <string name="status_publishing">Publishing: %1$s</string>
+    <string name="status_connection_default">Connection: Disconnected</string>
+    <string name="status_publishing_default">Publishing: Not publishing</string>
+    <string name="initial_message">Allow camera permission. Then press Connect.</string>
+    <string name="connect">Connect</string>
+    <string name="disconnect">Disconnect</string>
+</resources>
