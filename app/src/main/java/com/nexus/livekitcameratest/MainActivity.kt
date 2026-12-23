@@ -231,8 +231,9 @@ class MainActivity : AppCompatActivity() {
                     is RoomEvent.Disconnected -> {
                         setConnection("Disconnected")
                         setPublishing("Not publishing")
-                        if (event.error != null) {
-                            setMessage("Disconnected with error: ${describeError(event.error)}")
+                        val error: Exception? = event.error
+                        if (error != null) {
+                            setMessage("Disconnected with error: ${describeError(error)}")
                         }
                         releasePreview()
                     }
