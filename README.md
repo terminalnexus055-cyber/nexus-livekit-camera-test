@@ -117,7 +117,7 @@ The APK is a debug build. Android may show a "Play Protect" warning for an app t
 | Check | Result |
 | --- | --- |
 | Development Token Server configured correctly | Verified. `scripts/check-token-server.sh` returned HTTP 200, server URL `wss://nexus-avatar-test-fnwytt24.livekit.cloud`, room `nexus-camera-test`, and a token whose room claim is `nexus-camera-test`. |
-| APK compiles | See the latest GitHub Actions run of **Build Debug APK**. |
+| APK compiles | Verified. GitHub Actions run [51457628366](https://github.com/terminalnexus055-cyber/nexus-livekit-camera-test/actions/runs/51457628366) succeeded for commit `a03f9a2` and uploaded `nexus-livekit-camera-test-debug.apk` (about 14 MB). |
 | Video transmission on a physical TECNO Spark 10C | **Not tested yet.** Do not treat transmission as working until the steps above pass on the phone. |
 
 ## Common problems
