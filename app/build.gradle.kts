@@ -11,10 +11,11 @@ android {
         applicationId = "com.nexus.livekitcameratest"
         minSdk = 31
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        // Clean Phase 2 rebuild candidate.
+        versionCode = 3
+        versionName = "1.2"
 
-        // ARM64 devices only (TECNO Spark 10C).
+        // Both TECNO Spark 10C and Spark 40C use ARM64.
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
