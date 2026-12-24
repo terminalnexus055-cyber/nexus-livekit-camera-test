@@ -18,7 +18,7 @@ import io.livekit.android.LiveKit
 import io.livekit.android.events.ParticipantEvent
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
-import io.livekit.android.renderer.SurfaceViewRenderer
+import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.RemoteVideoTrack
@@ -43,8 +43,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var room: Room
-    private lateinit var preview: SurfaceViewRenderer
-    private lateinit var remotePreview: SurfaceViewRenderer
+    private lateinit var preview: TextureViewRenderer
+    private lateinit var remotePreview: TextureViewRenderer
     private lateinit var tvRemotePlaceholder: TextView
     private lateinit var tvRemoteParticipant: TextView
     private lateinit var tvConnection: TextView
@@ -231,11 +231,13 @@ class MainActivity : AppCompatActivity() {
             return
         }
         try {
+            // Start the SDK-managed camera capturer before attaching the local renderer.
+            // TextureViewRenderer avoids SurfaceView composition issues on some Android builds.
             val track = room.localParticipant.createVideoTrack("camera")
-            track.addRenderer(preview)
-            track.start()
             track.startCapture()
+            track.addRenderer(preview)
             localVideoTrack = track
+            Log.i(TAG, "Camera capture started; local TextureViewRenderer attached")
             setMessage("Camera preview is running. Press Connect to join room '$ROOM_NAME'.")
         } catch (e: Throwable) {
             Log.e(TAG, "Camera preview failed", e)
