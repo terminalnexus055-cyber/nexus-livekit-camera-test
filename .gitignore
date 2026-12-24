@@ -7,3 +7,8 @@ app/build/
 captures/
 .cxx/
 .DS_Store
+.env
+worker/.env
+worker/.venv/
+__pycache__/
+*.pyc

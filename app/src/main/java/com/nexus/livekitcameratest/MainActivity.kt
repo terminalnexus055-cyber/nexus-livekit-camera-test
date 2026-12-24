@@ -1,10 +1,14 @@
 package com.nexus.livekitcameratest
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import android.widget.Button
+import android.widget.RadioGroup
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -17,6 +21,7 @@ import io.livekit.android.events.collect
 import io.livekit.android.renderer.SurfaceViewRenderer
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.LocalVideoTrack
+import io.livekit.android.room.track.RemoteVideoTrack
 import io.livekit.android.token.TokenRequestOptions
 import io.livekit.android.token.TokenSource
 import kotlinx.coroutines.CancellationException
@@ -30,21 +35,32 @@ class MainActivity : AppCompatActivity() {
         private const val SERVER_URL = "wss://nexus-avatar-test-fnwytt24.livekit.cloud"
         private const val TOKEN_SERVER_ID = "nexusavatartest-2i545b"
         private const val ROOM_NAME = "nexus-camera-test"
-        private const val PARTICIPANT_NAME = "nexus-camera-test-device"
+
+        private const val IDENTITY_SPARK_10C = "nexus-spark10c"
+        private const val IDENTITY_SPARK_40C = "nexus-spark40c"
+        private const val PREFS_NAME = "nexus_camera_prefs"
+        private const val PREF_IDENTITY = "participant_identity"
     }
 
     private lateinit var room: Room
     private lateinit var preview: SurfaceViewRenderer
+    private lateinit var remotePreview: SurfaceViewRenderer
+    private lateinit var tvRemotePlaceholder: TextView
+    private lateinit var tvRemoteParticipant: TextView
     private lateinit var tvConnection: TextView
     private lateinit var tvPublishing: TextView
+    private lateinit var tvSubscription: TextView
     private lateinit var tvMessage: TextView
     private lateinit var btnConnect: Button
     private lateinit var btnDisconnect: Button
+    private lateinit var identityGroup: RadioGroup
 
     // LiveKit Cloud Development Token Server. No API key or API secret is used.
     private val tokenSource = TokenSource.fromDevelopmentTokenServer(TOKEN_SERVER_ID)
 
     private var localVideoTrack: LocalVideoTrack? = null
+    private var remoteVideoTrack: RemoteVideoTrack? = null
+    private var remoteParticipantIdentity: String? = null
     private var connectJob: Job? = null
     private var connecting = false
     private var connectAfterPermission = false
@@ -68,14 +84,22 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         preview = findViewById(R.id.preview)
+        remotePreview = findViewById(R.id.remotePreview)
+        tvRemotePlaceholder = findViewById(R.id.tvRemotePlaceholder)
+        tvRemoteParticipant = findViewById(R.id.tvRemoteParticipant)
         tvConnection = findViewById(R.id.tvConnection)
         tvPublishing = findViewById(R.id.tvPublishing)
+        tvSubscription = findViewById(R.id.tvSubscription)
         tvMessage = findViewById(R.id.tvMessage)
         btnConnect = findViewById(R.id.btnConnect)
         btnDisconnect = findViewById(R.id.btnDisconnect)
+        identityGroup = findViewById(R.id.identityGroup)
 
         room = LiveKit.create(applicationContext)
         room.initVideoRenderer(preview)
+        room.initVideoRenderer(remotePreview)
+
+        setupIdentitySelector()
 
         btnConnect.setOnClickListener { onConnectClicked() }
         btnDisconnect.setOnClickListener { onDisconnectClicked() }
@@ -88,6 +112,48 @@ class MainActivity : AppCompatActivity() {
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
+
+    // ---- Participant identity ----
+
+    private fun setupIdentitySelector() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = prefs.getString(PREF_IDENTITY, null)
+        val model = Build.MODEL?.uppercase() ?: ""
+        val defaultIdentity = when {
+            saved == IDENTITY_SPARK_10C || saved == IDENTITY_SPARK_40C -> saved
+            model.contains("40C") || model.contains("SPARK 40") -> IDENTITY_SPARK_40C
+            else -> IDENTITY_SPARK_10C
+        }
+        val checkedId = if (defaultIdentity == IDENTITY_SPARK_40C) {
+            R.id.rbSpark40c
+        } else {
+            R.id.rbSpark10c
+        }
+        identityGroup.check(checkedId)
+
+        identityGroup.setOnCheckedChangeListener { _, id ->
+            val identity = if (id == R.id.rbSpark40c) IDENTITY_SPARK_40C else IDENTITY_SPARK_10C
+            prefs.edit().putString(PREF_IDENTITY, identity).apply()
+            Log.i(TAG, "Selected participant identity: $identity")
+        }
+    }
+
+    private fun selectedIdentity(): String {
+        return if (identityGroup.checkedRadioButtonId == R.id.rbSpark40c) {
+            IDENTITY_SPARK_40C
+        } else {
+            IDENTITY_SPARK_10C
+        }
+    }
+
+    private fun updateIdentityControls() {
+        val enabled = !connecting && room.state == Room.State.DISCONNECTED
+        for (i in 0 until identityGroup.childCount) {
+            identityGroup.getChildAt(i).isEnabled = enabled
+        }
+    }
+
+    // ---- Camera preview and publishing ----
 
     private fun hasCameraPermission(): Boolean {
         return ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
@@ -119,9 +185,13 @@ class MainActivity : AppCompatActivity() {
         } else {
             releasePreview()
         }
+        detachRemoteVideo()
         setConnection("Disconnected")
         setPublishing("Not publishing")
+        setSubscription("Not subscribed")
+        setRemoteParticipant("None")
         setMessage("Disconnected.")
+        updateIdentityControls()
     }
 
     private fun startPreview() {
@@ -159,9 +229,13 @@ class MainActivity : AppCompatActivity() {
         }
         connecting = true
         btnConnect.isEnabled = false
+        updateIdentityControls()
+        val identity = selectedIdentity()
         setConnection("Connecting…")
         setPublishing("Not publishing")
-        setMessage("Requesting development token for room '$ROOM_NAME'…")
+        setSubscription("Not subscribed")
+        setRemoteParticipant("None")
+        setMessage("Requesting development token for room '$ROOM_NAME' as $identity…")
 
         connectJob = lifecycleScope.launch {
             var step = "Token request"
@@ -169,12 +243,12 @@ class MainActivity : AppCompatActivity() {
                 val credentials = tokenSource.fetch(
                     TokenRequestOptions(
                         roomName = ROOM_NAME,
-                        participantName = PARTICIPANT_NAME,
-                        participantIdentity = PARTICIPANT_NAME,
+                        participantName = identity,
+                        participantIdentity = identity,
                     )
                 ).getOrThrow()
 
-                Log.i(TAG, "Token received for room '$ROOM_NAME'. Server URL: ${credentials.serverUrl}")
+                Log.i(TAG, "Token received for room '$ROOM_NAME' as $identity. Server URL: ${credentials.serverUrl}")
                 if (credentials.serverUrl != SERVER_URL) {
                     Log.w(TAG, "Token server returned ${credentials.serverUrl}; expected $SERVER_URL")
                 }
@@ -183,7 +257,7 @@ class MainActivity : AppCompatActivity() {
                 setMessage("Token received. Connecting to ${credentials.serverUrl}…")
                 room.connect(credentials.serverUrl, credentials.participantToken)
                 setConnection("Connected")
-                setMessage("Connected to room '$ROOM_NAME'. Publishing camera…")
+                setMessage("Connected to room '$ROOM_NAME' as $identity. Publishing camera…")
 
                 step = "Camera publish"
                 startPreview()
@@ -197,11 +271,14 @@ class MainActivity : AppCompatActivity() {
                 val published = room.localParticipant.publishVideoTrack(track)
                 if (published) {
                     setPublishing("Publishing camera")
-                    setMessage("Camera is published to room '$ROOM_NAME'.")
+                    setMessage("Camera is published to room '$ROOM_NAME' as $identity.")
                 } else {
                     setPublishing("Not publishing")
                     setMessage("Camera publish failed. Check the camera and network, then try again.")
                 }
+
+                // Late-join handling: attach remote video that is already published.
+                attachExistingRemoteVideo()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -214,9 +291,61 @@ class MainActivity : AppCompatActivity() {
             } finally {
                 connecting = false
                 btnConnect.isEnabled = true
+                updateIdentityControls()
             }
         }
     }
+
+    // ---- Remote video subscription and rendering ----
+
+    private fun attachExistingRemoteVideo() {
+        val remote = room.remoteParticipants.values
+        for (participant in remote) {
+            val identity = participant.identity?.value ?: "remote"
+            for (publication in participant.trackPublications.values) {
+                val track = publication.track
+                if (track is RemoteVideoTrack) {
+                    Log.i(TAG, "Late join: remote video track already present from $identity")
+                    attachRemoteVideo(track, identity)
+                    return
+                }
+            }
+        }
+    }
+
+    private fun attachRemoteVideo(track: RemoteVideoTrack, identity: String) {
+        if (remoteVideoTrack === track && remoteParticipantIdentity == identity) {
+            return
+        }
+        detachRemoteVideo()
+        try {
+            track.addRenderer(remotePreview)
+            remoteVideoTrack = track
+            remoteParticipantIdentity = identity
+            remotePreview.visibility = View.VISIBLE
+            tvRemotePlaceholder.visibility = View.GONE
+            setRemoteParticipant(identity)
+            setSubscription("Subscribed to $identity")
+            Log.i(TAG, "Subscribed to remote video from $identity")
+        } catch (e: Throwable) {
+            Log.e(TAG, "Remote video attach failed", e)
+            setSubscription("Render failed")
+            setMessage("Remote video failed: ${describeError(e)}")
+        }
+    }
+
+    private fun detachRemoteVideo() {
+        val track = remoteVideoTrack
+        remoteVideoTrack = null
+        remoteParticipantIdentity = null
+        if (track != null) {
+            runCatching { track.removeRenderer(remotePreview) }
+        }
+        remotePreview.visibility = View.INVISIBLE
+        tvRemotePlaceholder.visibility = View.VISIBLE
+    }
+
+    // ---- Events ----
 
     private fun collectEvents() {
         lifecycleScope.launch {
@@ -225,25 +354,74 @@ class MainActivity : AppCompatActivity() {
                     is RoomEvent.Connected -> {
                         setConnection("Connected")
                         setMessage("Connected to room '$ROOM_NAME'. Publishing camera…")
+                        attachExistingRemoteVideo()
                     }
                     is RoomEvent.Reconnecting -> setConnection("Reconnecting…")
-                    is RoomEvent.Reconnected -> setConnection("Connected (reconnected)")
+                    is RoomEvent.Reconnected -> {
+                        setConnection("Connected (reconnected)")
+                        attachExistingRemoteVideo()
+                    }
                     is RoomEvent.Disconnected -> {
                         setConnection("Disconnected")
                         setPublishing("Not publishing")
+                        setSubscription("Not subscribed")
+                        setRemoteParticipant("None")
+                        detachRemoteVideo()
                         val error: Exception? = event.error
                         if (error != null) {
                             setMessage("Disconnected with error: ${describeError(error)}")
                         }
                         releasePreview()
+                        updateIdentityControls()
                     }
                     is RoomEvent.FailedToConnect -> {
                         setPublishing("Not publishing")
                         setMessage("Connection failed: ${describeError(event.error)}")
+                        updateIdentityControls()
                     }
                     is RoomEvent.TrackPublicationFailed -> {
                         setPublishing("Not publishing")
                         setMessage("Camera publish failed. Check the camera and network, then try again.")
+                    }
+                    is RoomEvent.ParticipantConnected -> {
+                        val identity = event.participant.identity?.value ?: "remote"
+                        Log.i(TAG, "Remote participant connected: $identity")
+                        if (remoteVideoTrack == null) {
+                            setRemoteParticipant("$identity (waiting for video)")
+                        }
+                    }
+                    is RoomEvent.ParticipantDisconnected -> {
+                        val identity = event.participant.identity?.value ?: "remote"
+                        Log.i(TAG, "Remote participant disconnected: $identity")
+                        if (remoteParticipantIdentity == identity) {
+                            detachRemoteVideo()
+                            setSubscription("Not subscribed")
+                        }
+                        if (remoteVideoTrack == null) {
+                            setRemoteParticipant("None")
+                        }
+                    }
+                    is RoomEvent.TrackSubscribed -> {
+                        val track = event.track
+                        if (track is RemoteVideoTrack) {
+                            val identity = event.participant.identity?.value ?: "remote"
+                            attachRemoteVideo(track, identity)
+                        }
+                    }
+                    is RoomEvent.TrackUnsubscribed -> {
+                        val track = event.track
+                        if (track === remoteVideoTrack) {
+                            val identity = remoteParticipantIdentity
+                            detachRemoteVideo()
+                            setSubscription("Not subscribed")
+                            setRemoteParticipant(identity?.let { "$it (video stopped)" } ?: "None")
+                        }
+                    }
+                    is RoomEvent.TrackSubscriptionFailed -> {
+                        val identity = event.participant.identity?.value ?: "remote"
+                        Log.w(TAG, "Track subscription failed for $identity: ${event.exception.message}")
+                        setSubscription("Failed for $identity")
+                        setMessage("Subscription failed: ${describeError(event.exception)}")
                     }
                     else -> Unit
                 }
@@ -284,6 +462,14 @@ class MainActivity : AppCompatActivity() {
         tvPublishing.text = getString(R.string.status_publishing, text)
     }
 
+    private fun setSubscription(text: String) {
+        tvSubscription.text = getString(R.string.status_subscription, text)
+    }
+
+    private fun setRemoteParticipant(text: String) {
+        tvRemoteParticipant.text = getString(R.string.status_remote_participant, text)
+    }
+
     private fun setMessage(text: String) {
         tvMessage.text = text
     }
@@ -292,6 +478,7 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
         connectJob?.cancel()
         if (::room.isInitialized) {
+            runCatching { detachRemoteVideo() }
             runCatching { releasePreview() }
             runCatching { room.disconnect() }
             runCatching { room.release() }

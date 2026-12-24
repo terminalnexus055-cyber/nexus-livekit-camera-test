@@ -36,3 +36,23 @@ jobs:
           name: nexus-livekit-camera-test-debug-apk
           path: nexus-livekit-camera-test-debug.apk
           if-no-files-found: error
+
+  worker-check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install worker dependencies
+        run: python -m pip install -r worker/requirements.txt
+
+      - name: Check worker syntax and imports
+        run: |
+          python -m py_compile worker/worker.py
+          python -c "import livekit.rtc, livekit.api; print('livekit', livekit.rtc.__version__)"

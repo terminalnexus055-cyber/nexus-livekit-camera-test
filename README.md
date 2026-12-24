@@ -2,7 +2,7 @@
 
 Android test app for the TECNO Spark 10C (Android 12, ARM64).
 
-The app proves one thing: the physical camera feed of the phone can be sent over normal internet to LiveKit Cloud.
+The app sends the physical camera feed of a phone to LiveKit Cloud and shows the camera feed of the other phone in the same room. It supports two phones at the same time: one TECNO Spark 10C and one TECNO Spark 40C.
 
 It uses the official LiveKit Android SDK (`io.livekit:livekit-android:2.32.0`) and the LiveKit Cloud Development Token Server. It does not use an API key or API secret. It does not use Avatarify, GPU processing, WebView, or a virtual camera.
 
@@ -13,7 +13,8 @@ It uses the official LiveKit Android SDK (`io.livekit:livekit-android:2.32.0`) a
 | Server URL | `wss://nexus-avatar-test-fnwytt24.livekit.cloud` |
 | Development Token Server ID | `nexusavatartest-2i545b` |
 | Room name | `nexus-camera-test` |
-| Participant identity | `nexus-camera-test-device` |
+| Participant identity (Spark 10C) | `nexus-spark10c` |
+| Participant identity (Spark 40C) | `nexus-spark40c` |
 
 The app gets a token from `TokenSource.fromDevelopmentTokenServer("nexusavatartest-2i545b")`. No API key or API secret is in the app.
 
@@ -22,14 +23,17 @@ The app gets a token from `TokenSource.fromDevelopmentTokenServer("nexusavatarte
 ## What the app does
 
 1. Requests the Android Camera permission at runtime.
-2. Starts the physical camera preview on launch (after permission is allowed).
-3. Shows two large buttons: **Connect** and **Disconnect**.
-4. On **Connect**:
-   - Fetches a token for room `nexus-camera-test` from the Development Token Server.
+2. Starts the local camera preview on launch (after permission is allowed).
+3. Lets you choose this phone's identity: **Spark 10C** (`nexus-spark10c`) or **Spark 40C** (`nexus-spark40c`). The app saves the choice. By default it picks Spark 40C on a phone whose model name contains `40C`, else Spark 10C.
+4. Shows the remote camera preview at the top and the local camera preview below it.
+5. On **Connect**:
+   - Fetches a token for room `nexus-camera-test` with the selected identity.
    - Connects to the LiveKit room with the server URL and token from the response.
    - Publishes the physical camera video track.
-5. Shows "Connection:" status and "Publishing:" status, and a message line for errors.
-6. On **Disconnect**: leaves the room and stops the preview.
+   - Subscribes to the other phone's video track and shows it.
+6. Shows status lines: remote participant, connection, publishing, subscription, and a message line for errors.
+7. Handles late join: if the other phone is already in the room, its video shows after connect.
+8. On **Disconnect**: leaves the room, stops the preview, and clears the remote view.
 
 Build settings: `minSdk 31` (Android 12), `targetSdk 35`, ABI filter `arm64-v8a` only.
 
@@ -37,7 +41,12 @@ Build settings: `minSdk 31` (Android 12), `targetSdk 35`, ABI filter `arm64-v8a`
 
 ```
 app/src/main/java/com/nexus/livekitcameratest/MainActivity.kt   app logic and LiveKit calls
-app/src/main/res/layout/activity_main.xml                       simple touch-friendly screen
+app/src/main/res/layout/activity_main.xml                       touch-friendly screen (two previews)
+worker/                                                         Python cloud worker (separate from Android)
+worker/worker.py                                                worker code and --check diagnostics
+worker/requirements.txt                                         Python dependencies
+worker/.env.example                                             environment variable example (no secrets)
+worker/README.md                                                worker and Lightning Studio instructions
 .github/workflows/build-apk.yml                                 GitHub Actions APK build
 scripts/check-token-server.sh                                   token server check
 ```
@@ -68,6 +77,30 @@ bash scripts/check-token-server.sh
 ```
 
 It sends the same request as the SDK (`POST https://cloud-api.livekit.io/api/v2/sandbox/connection-details` with header `X-Sandbox-ID: nexusavatartest-2i545b`). It passes only if the response has HTTP 200, server URL `wss://nexus-avatar-test-fnwytt24.livekit.cloud`, room name `nexus-camera-test`, and a participant token.
+
+## Two-phone streaming test (Spark 10C and Spark 40C)
+
+1. Install the same APK on both phones.
+2. On the Spark 10C: open the app, allow Camera, select **Spark 10C**.
+3. On the Spark 40C: open the app, allow Camera, select **Spark 40C**.
+4. Check both phones have internet and both show the local preview.
+5. Tap **Connect** on both phones.
+6. On each phone check:
+   - `Connection: Connected`
+   - `Publishing: Publishing camera`
+   - `Remote participant: nexus-...` (the other phone's identity)
+   - `Subscription: Subscribed to nexus-...`
+   - The remote preview shows the other phone's camera.
+7. Test late join: disconnect one phone, connect it again. Its video must come back on the other phone.
+8. Tap **Disconnect** on one phone. The other phone must show `Remote participant: None` and `Subscription: Not subscribed`, and the remote preview must clear.
+
+The two phones must use different identities. If both use the same identity, LiveKit disconnects one of them.
+
+## Python cloud worker
+
+The optional cloud worker joins the same room, subscribes to the phone video, counts frames, and logs FPS. It can publish an unmodified relay track back to the room. Setup, Lightning Studio launch steps, and diagnostics are in [worker/README.md](worker/README.md).
+
+The worker is separate from the Android app. It needs a LiveKit Cloud API key and secret in environment variables. No credentials are in this repository.
 
 ## Install the APK on the TECNO Spark 10C
 
@@ -119,6 +152,11 @@ The APK is a debug build. Android may show a "Play Protect" warning for an app t
 | Development Token Server configured correctly | Verified. `scripts/check-token-server.sh` returned HTTP 200, server URL `wss://nexus-avatar-test-fnwytt24.livekit.cloud`, room `nexus-camera-test`, and a token whose room claim is `nexus-camera-test`. |
 | APK compiles | Verified. GitHub Actions run [51457628366](https://github.com/terminalnexus055-cyber/nexus-livekit-camera-test/actions/runs/51457628366) succeeded for commit `a03f9a2` and uploaded `nexus-livekit-camera-test-debug.apk` (about 14 MB). |
 | Video transmission on a physical TECNO Spark 10C | **Not tested yet.** Do not treat transmission as working until the steps above pass on the phone. |
+| Android build with remote video changes | **Not verified yet.** This change must be built with GitHub Actions (`Build Debug APK`) or locally with `./gradlew assembleDebug`. |
+| Two-phone streaming with remote video | **Not tested yet.** Use the two-phone steps above on the real phones. |
+| Python worker syntax check | Verified: `python3 -m py_compile worker/worker.py` passes. |
+| Python worker dependencies on Linux x86-64 | **Not verified yet.** Install in Lightning Studio with `pip install -r worker/requirements.txt` and run `python worker.py --check`. The development device is Android/Termux and cannot install the Linux wheels. |
+| Python worker live connection to LiveKit | **Not tested yet.** Needs real API key and secret in Lightning Studio. |
 
 ## Common problems
 

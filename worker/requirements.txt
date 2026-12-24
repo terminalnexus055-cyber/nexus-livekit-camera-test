@@ -1,0 +1,11 @@
+# Nexus LiveKit cloud worker dependencies.
+# Install with: python -m pip install -r requirements.txt
+
+# Official LiveKit Python SDK (real-time media: room, tracks, frames).
+livekit>=1.0.0,<2
+
+# Official LiveKit token helper (AccessToken, VideoGrants).
+livekit-api>=1.0.0,<2
+
+# Loads credentials from a local .env file.
+python-dotenv>=1.0.0
