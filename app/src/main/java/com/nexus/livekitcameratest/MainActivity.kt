@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.text.InputType
 import android.util.TypedValue
 import android.view.View
+import android.view.SurfaceView
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -71,7 +72,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 remoteUid = uid
                 remoteStatus.text = "Incoming video: Remote user $uid joined; waiting for first frame"
-                val view = RtcEngine.CreateRendererView(this@MainActivity)
+                val view = SurfaceView(this@MainActivity)
                 remoteContainer.removeAllViews()
                 remoteContainer.addView(view, FrameLayout.LayoutParams(-1, -1))
                 engine?.setupRemoteVideo(VideoCanvas(view, VideoCanvas.RENDER_MODE_HIDDEN, uid))
@@ -128,7 +129,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(label("Agora App ID", 14f, true, 12))
         appIdInput = EditText(this).apply {
             hint = "Paste your Agora App ID"
-            singleLine = true
+            setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT
             setTextColor(Color.WHITE)
             setHintTextColor(Color.LTGRAY)
@@ -140,7 +141,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(label("Temporary RTC Token (leave blank only if token security is disabled)", 13f, true, 8))
         tokenInput = EditText(this).apply {
             hint = "Paste temporary token"
-            singleLine = true
+            setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setTextColor(Color.WHITE)
             setHintTextColor(Color.LTGRAY)
@@ -280,7 +281,7 @@ class MainActivity : AppCompatActivity() {
             )
 
             if (isCameraInput()) {
-                val view = RtcEngine.CreateRendererView(this)
+                val view = SurfaceView(this)
                 localContainer.removeAllViews()
                 localContainer.addView(view, FrameLayout.LayoutParams(-1, -1))
                 rtc.setupLocalVideo(VideoCanvas(view, VideoCanvas.RENDER_MODE_HIDDEN, 0))
