@@ -11,6 +11,7 @@ android {
         applicationId = "com.nexus.livekitcameratest"
         minSdk = 31
         targetSdk = 35
+        // Clean Phase 2 rebuild candidate.
         versionCode = 3
         versionName = "1.2"
 
