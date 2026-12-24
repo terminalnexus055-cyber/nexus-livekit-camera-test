@@ -18,6 +18,7 @@ import io.agora.rtc2.video.VideoEncoderConfiguration
 class MainActivity : AppCompatActivity() {
     companion object {
         private const val CHANNEL = "nexus-camera-test"
+        private const val AGORA_APP_ID = "dfbcd0c49e134b98913d00763ca124a4"
         private const val PREFS = "nexus_agora_settings"
         private const val PREF_APP_ID = "agora_app_id"
     }
@@ -107,7 +108,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildInterface()
-        appIdInput.setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_APP_ID, ""))
+        appIdInput.setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_APP_ID, AGORA_APP_ID))
         updateModeUi()
     }
 
