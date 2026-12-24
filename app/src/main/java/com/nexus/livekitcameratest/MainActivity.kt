@@ -122,10 +122,10 @@ class MainActivity : AppCompatActivity() {
     private fun setupIdentitySelector() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val saved = prefs.getString(PREF_IDENTITY, null)
-        val model = Build.MODEL?.uppercase() ?: ""
+        val model = listOf(Build.MODEL, Build.DEVICE, Build.PRODUCT).joinToString(" ").uppercase()
         val defaultIdentity = when {
             saved == IDENTITY_SPARK_10C || saved == IDENTITY_SPARK_40C -> saved
-            model.contains("40C") || model.contains("SPARK 40") -> IDENTITY_SPARK_40C
+            model.contains("40C") || model.contains("SPARK 40") || model.contains("KM4K") -> IDENTITY_SPARK_40C
             else -> IDENTITY_SPARK_10C
         }
         val checkedId = if (defaultIdentity == IDENTITY_SPARK_40C) {
