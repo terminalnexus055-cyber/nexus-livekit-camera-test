@@ -20,7 +20,9 @@ import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.renderer.SurfaceViewRenderer
 import io.livekit.android.room.Room
+import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.LocalVideoTrack
+import io.livekit.android.room.track.LocalVideoTrackOptions
 import io.livekit.android.room.track.RemoteVideoTrack
 import io.livekit.android.token.TokenRequestOptions
 import io.livekit.android.token.TokenSource
@@ -55,11 +57,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnDisconnect: Button
     private lateinit var identityGroup: RadioGroup
     private lateinit var localPreviewLabel: TextView
+    private lateinit var btnSwitchCamera: Button
 
     // LiveKit Cloud Development Token Server. No API key or API secret is used.
     private val tokenSource = TokenSource.fromDevelopmentTokenServer(TOKEN_SERVER_ID)
 
     private var localVideoTrack: LocalVideoTrack? = null
+    private var currentCameraPosition = CameraPosition.BACK
     private var remoteVideoTrack: RemoteVideoTrack? = null
     private var remoteParticipantIdentity: String? = null
     private var connectJob: Job? = null
@@ -96,6 +100,7 @@ class MainActivity : AppCompatActivity() {
         btnDisconnect = findViewById(R.id.btnDisconnect)
         identityGroup = findViewById(R.id.identityGroup)
         localPreviewLabel = findViewById(R.id.tvLocalPreviewLabel)
+        btnSwitchCamera = findViewById(R.id.btnSwitchCamera)
 
         room = LiveKit.create(applicationContext)
         room.initVideoRenderer(preview)
@@ -106,6 +111,7 @@ class MainActivity : AppCompatActivity() {
 
         btnConnect.setOnClickListener { onConnectClicked() }
         btnDisconnect.setOnClickListener { onDisconnectClicked() }
+        btnSwitchCamera.setOnClickListener { switchCamera() }
 
         collectEvents()
 
@@ -151,6 +157,7 @@ class MainActivity : AppCompatActivity() {
         val input = isCameraInput()
         preview.visibility = if (input) View.VISIBLE else View.GONE
         localPreviewLabel.visibility = if (input) View.VISIBLE else View.GONE
+        btnSwitchCamera.visibility = if (input) View.VISIBLE else View.GONE
         val remoteParams = remotePreview.layoutParams
         if (remoteParams is android.widget.LinearLayout.LayoutParams) {
             remoteParams.weight = if (input) 2f else 1f
@@ -231,7 +238,12 @@ class MainActivity : AppCompatActivity() {
             return
         }
         try {
-            val track = room.localParticipant.createVideoTrack("camera")
+            currentCameraPosition = CameraPosition.BACK
+            updateCameraButton()
+            val track = room.localParticipant.createVideoTrack(
+                name = "camera",
+                options = LocalVideoTrackOptions(position = currentCameraPosition),
+            )
             track.addRenderer(preview)
             track.start()
             track.startCapture()
@@ -240,6 +252,39 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Throwable) {
             Log.e(TAG, "Camera preview failed", e)
             setMessage("Camera preview failed: ${describeError(e)}")
+        }
+    }
+
+    private fun switchCamera() {
+        val track = localVideoTrack
+        if (track == null) {
+            setMessage("Camera is not running yet. Connect as Camera Input first.")
+            return
+        }
+        val nextPosition = if (currentCameraPosition == CameraPosition.BACK) {
+            CameraPosition.FRONT
+        } else {
+            CameraPosition.BACK
+        }
+        try {
+            track.switchCamera(position = nextPosition)
+            currentCameraPosition = nextPosition
+            updateCameraButton()
+            val label = if (nextPosition == CameraPosition.BACK) "Back" else "Front"
+            setMessage("Switched to the $label camera.")
+            Log.i(TAG, "Camera switched to $label")
+        } catch (e: Throwable) {
+            Log.e(TAG, "Camera switch failed", e)
+            setMessage("Camera switch failed: ${describeError(e)}")
+        }
+    }
+
+    private fun updateCameraButton() {
+        if (!::btnSwitchCamera.isInitialized) return
+        btnSwitchCamera.text = if (currentCameraPosition == CameraPosition.BACK) {
+            "Switch to front"
+        } else {
+            "Switch to back"
         }
     }
 
