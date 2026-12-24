@@ -297,7 +297,8 @@ class MainActivity : AppCompatActivity() {
                 autoSubscribeAudio = false
             }
             connectionStatus.text = "Connection: Joining channel…"
-            val result = rtc.joinChannel(token, CHANNEL, 0, options)
+            val assignedUid = if (isCameraInput()) 10010 else 10040
+            val result = rtc.joinChannel(token, CHANNEL, assignedUid, options)
             if (result != 0) {
                 connecting = false
                 connectButton.isEnabled = true
