@@ -2,57 +2,47 @@ name: Build Debug APK
 
 on:
   push:
+    branches: [ main, 'phase2/**', 'rebuild/**', 'migration/**' ]
+  pull_request:
     branches: [ main ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout
         uses: actions/checkout@v5
-
       - name: Set up Java 17
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-
-      # The GitHub-hosted Ubuntu runner already has the Android SDK and
-      # accepted licenses. Missing platform packages are installed by Gradle.
       - name: Make gradlew executable
         run: chmod +x ./gradlew
-
       - name: Build debug APK
         run: ./gradlew assembleDebug --no-daemon --stacktrace
-
       - name: Copy APK to a clear name
-        run: cp app/build/outputs/apk/debug/app-debug.apk nexus-livekit-camera-test-debug.apk
-
+        run: cp app/build/outputs/apk/debug/app-debug.apk nexus-agora-camera-test-debug.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: nexus-livekit-camera-test-debug-apk
-          path: nexus-livekit-camera-test-debug.apk
+          name: nexus-agora-camera-test-debug-apk
+          path: nexus-agora-camera-test-debug.apk
           if-no-files-found: error
 
   worker-check:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout
         uses: actions/checkout@v5
-
       - name: Set up Python 3.12
         uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-
-      - name: Install worker dependencies
+      - name: Install existing worker dependencies
         run: python -m pip install -r worker/requirements.txt
-
-      - name: Check worker syntax and imports
+      - name: Check existing worker syntax and imports
         run: |
           python -m py_compile worker/worker.py
-          python -c "import livekit.rtc, livekit.api; print('livekit', livekit.rtc.__version__)"
+          python -c "import livekit.rtc, livekit.api; print('existing LiveKit worker dependencies OK')"
