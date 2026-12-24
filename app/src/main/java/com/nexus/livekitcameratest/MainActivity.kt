@@ -216,7 +216,7 @@ class MainActivity : AppCompatActivity() {
         }
         detachRemoteVideo()
         setConnection("Disconnected")
-        setPublishing("Not publishing")
+        setPublishing(if (isCameraInput()) "Not publishing" else "Camera disabled (Video Output mode)")
         setSubscription("Not subscribed")
         setRemoteParticipant("None")
         setMessage("Disconnected.")
