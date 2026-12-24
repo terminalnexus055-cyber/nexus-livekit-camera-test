@@ -54,6 +54,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnConnect: Button
     private lateinit var btnDisconnect: Button
     private lateinit var identityGroup: RadioGroup
+    private lateinit var localPreviewLabel: TextView
 
     // LiveKit Cloud Development Token Server. No API key or API secret is used.
     private val tokenSource = TokenSource.fromDevelopmentTokenServer(TOKEN_SERVER_ID)
@@ -68,14 +69,14 @@ class MainActivity : AppCompatActivity() {
     private val cameraPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) {
-                startPreview()
+                if (isCameraInput()) startPreview()
                 if (connectAfterPermission) {
                     connectAfterPermission = false
                     connectToRoom()
                 }
             } else {
                 connectAfterPermission = false
-                setMessage("Camera permission denied. Allow Camera for this app in Android Settings, then press Connect again.")
+                setMessage(if (isCameraInput()) "Camera permission denied. Allow Camera for this app in Android Settings, then press Connect again." else "Video Output mode does not need camera permission.")
             }
         }
 
@@ -94,22 +95,25 @@ class MainActivity : AppCompatActivity() {
         btnConnect = findViewById(R.id.btnConnect)
         btnDisconnect = findViewById(R.id.btnDisconnect)
         identityGroup = findViewById(R.id.identityGroup)
+        localPreviewLabel = findViewById(R.id.tvLocalPreviewLabel)
 
         room = LiveKit.create(applicationContext)
         room.initVideoRenderer(preview)
         room.initVideoRenderer(remotePreview)
 
         setupIdentitySelector()
+        applySelectedModeUi()
 
         btnConnect.setOnClickListener { onConnectClicked() }
         btnDisconnect.setOnClickListener { onDisconnectClicked() }
 
         collectEvents()
 
-        if (hasCameraPermission()) {
-            startPreview()
+        if (isCameraInput()) {
+            if (hasCameraPermission()) startPreview()
+            else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         } else {
-            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            setMessage("Video Output mode. Press Connect to receive the live camera stream.")
         }
     }
 
@@ -134,7 +138,30 @@ class MainActivity : AppCompatActivity() {
         identityGroup.setOnCheckedChangeListener { _, id ->
             val identity = if (id == R.id.rbSpark40c) IDENTITY_SPARK_40C else IDENTITY_SPARK_10C
             prefs.edit().putString(PREF_IDENTITY, identity).apply()
-            Log.i(TAG, "Selected participant identity: $identity")
+            Log.i(TAG, "Selected app mode: ${modeName()}")
+            applySelectedModeUi()
+        }
+    }
+
+    private fun isCameraInput(): Boolean = selectedIdentity() == IDENTITY_SPARK_10C
+
+    private fun modeName(): String = if (isCameraInput()) "Camera Input" else "Video Output"
+
+    private fun applySelectedModeUi() {
+        val input = isCameraInput()
+        preview.visibility = if (input) View.VISIBLE else View.GONE
+        localPreviewLabel.visibility = if (input) View.VISIBLE else View.GONE
+        val remoteParams = remotePreview.layoutParams
+        if (remoteParams is android.widget.LinearLayout.LayoutParams) {
+            remoteParams.weight = if (input) 2f else 1f
+            remotePreview.layoutParams = remoteParams
+        }
+        if (!input) {
+            releasePreview()
+            setPublishing("Camera disabled (Video Output mode)")
+            setMessage("Video Output mode. Press Connect to receive the live stream.")
+        } else if (room.state == Room.State.DISCONNECTED) {
+            setPublishing("Not publishing")
         }
     }
 
@@ -164,12 +191,14 @@ class MainActivity : AppCompatActivity() {
         if (connecting || room.state != Room.State.DISCONNECTED) {
             return
         }
-        if (!hasCameraPermission()) {
-            connectAfterPermission = true
-            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-            return
+        if (isCameraInput()) {
+            if (!hasCameraPermission()) {
+                connectAfterPermission = true
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                return
+            }
+            startPreview()
         }
-        startPreview()
         connectToRoom()
     }
 
@@ -257,27 +286,29 @@ class MainActivity : AppCompatActivity() {
                 setMessage("Token received. Connecting to ${credentials.serverUrl}…")
                 room.connect(credentials.serverUrl, credentials.participantToken)
                 setConnection("Connected")
-                setMessage("Connected to room '$ROOM_NAME' as $identity. Publishing camera…")
-
-                step = "Camera publish"
-                startPreview()
-                val track = localVideoTrack
-                if (track == null) {
-                    setPublishing("Not publishing")
-                    setMessage("Camera is not available. Check camera permission and try again.")
-                    return@launch
-                }
-
-                val published = room.localParticipant.publishVideoTrack(track)
-                if (published) {
-                    setPublishing("Publishing camera")
-                    setMessage("Camera is published to room '$ROOM_NAME' as $identity.")
+                if (isCameraInput()) {
+                    setMessage("Connected as Camera Input. Publishing physical camera…")
+                    step = "Camera publish"
+                    startPreview()
+                    val track = localVideoTrack
+                    if (track == null) {
+                        setPublishing("Not publishing")
+                        setMessage("Camera is unavailable. Check permission and camera access, then reconnect.")
+                        return@launch
+                    }
+                    val published = room.localParticipant.publishVideoTrack(track)
+                    if (published) {
+                        setPublishing("Publishing physical camera")
+                        setMessage("Physical camera is live in room '$ROOM_NAME'.")
+                    } else {
+                        setPublishing("Not publishing")
+                        setMessage("Camera publish failed. Check the camera and network, then try again.")
+                    }
                 } else {
-                    setPublishing("Not publishing")
-                    setMessage("Camera publish failed. Check the camera and network, then try again.")
+                    releasePreview()
+                    setPublishing("Camera disabled (Video Output mode)")
+                    setMessage("Connected as Video Output. Waiting for incoming video…")
                 }
-
-                // Late-join handling: attach remote video that is already published.
                 attachExistingRemoteVideo()
             } catch (e: CancellationException) {
                 throw e
@@ -299,19 +330,20 @@ class MainActivity : AppCompatActivity() {
     // ---- Remote video subscription and rendering ----
 
     private fun attachExistingRemoteVideo() {
-        val remote = room.remoteParticipants.values
-        for (participant in remote) {
+        val candidates = room.remoteParticipants.values.flatMap { participant ->
             val identity = participant.identity?.value ?: "remote"
-            for (publication in participant.trackPublications.values) {
-                val track = publication.track
-                if (track is RemoteVideoTrack) {
-                    Log.i(TAG, "Late join: remote video track already present from $identity")
-                    attachRemoteVideo(track, identity)
-                    return
-                }
+            participant.trackPublications.values.mapNotNull { publication ->
+                (publication.track as? RemoteVideoTrack)?.let { identity to it }
             }
+        }.sortedByDescending { (identity, _) -> if (identity == "nexus-cloud-worker") 1 else 0 }
+        candidates.firstOrNull()?.let { (identity, track) ->
+            Log.i(TAG, "Late join: attaching preferred remote video from $identity")
+            attachRemoteVideo(track, identity)
         }
     }
+
+    private fun shouldPreferRemote(identity: String): Boolean =
+        remoteVideoTrack == null || identity == "nexus-cloud-worker" || remoteParticipantIdentity != "nexus-cloud-worker"
 
     private fun attachRemoteVideo(track: RemoteVideoTrack, identity: String) {
         if (remoteVideoTrack === track && remoteParticipantIdentity == identity) {
@@ -353,17 +385,18 @@ class MainActivity : AppCompatActivity() {
                 when (event) {
                     is RoomEvent.Connected -> {
                         setConnection("Connected")
-                        setMessage("Connected to room '$ROOM_NAME'. Publishing camera…")
+                        setMessage(if (isCameraInput()) "Connected. Publishing physical camera…" else "Connected as Video Output. Waiting for incoming video…")
                         attachExistingRemoteVideo()
                     }
                     is RoomEvent.Reconnecting -> setConnection("Reconnecting…")
                     is RoomEvent.Reconnected -> {
                         setConnection("Connected (reconnected)")
+                        setMessage(if (isCameraInput()) "Reconnected. Camera publishing is managed by LiveKit." else "Reconnected as Video Output. Waiting for incoming video…")
                         attachExistingRemoteVideo()
                     }
                     is RoomEvent.Disconnected -> {
                         setConnection("Disconnected")
-                        setPublishing("Not publishing")
+                        setPublishing(if (isCameraInput()) "Not publishing" else "Camera disabled (Video Output mode)")
                         setSubscription("Not subscribed")
                         setRemoteParticipant("None")
                         detachRemoteVideo()
@@ -405,7 +438,7 @@ class MainActivity : AppCompatActivity() {
                         val track = event.track
                         if (track is RemoteVideoTrack) {
                             val identity = event.participant.identity?.value ?: "remote"
-                            attachRemoteVideo(track, identity)
+                            if (shouldPreferRemote(identity)) attachRemoteVideo(track, identity)
                         }
                     }
                     is RoomEvent.TrackUnsubscribed -> {
