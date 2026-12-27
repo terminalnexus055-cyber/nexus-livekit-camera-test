@@ -11,10 +11,9 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // LiveKit Android SDK uses some dependencies hosted on JitPack.
-        maven { url = uri("https://jitpack.io") }
+        maven { url = uri("https://download.agora.io/maven/") }
     }
 }
 
-rootProject.name = "NexusLiveKitCameraTest"
+rootProject.name = "NexusAgoraCameraTest"
 include(":app")
