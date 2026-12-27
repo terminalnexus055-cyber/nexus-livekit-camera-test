@@ -305,7 +305,7 @@ class MainActivity : AppCompatActivity() {
         cameraCapabilitiesStatus.text = "Camera2 capabilities: Scanning…"
         try {
             val manager = getSystemService(CAMERA_SERVICE) as CameraManager
-            val report = StringBuilder("Camera2 static capability report\\n")
+            val report = StringBuilder("Camera2 static capability report\n")
             for (cameraId in manager.cameraIdList) {
                 val chars = manager.getCameraCharacteristics(cameraId)
                 val facing = when (chars.get(CameraCharacteristics.LENS_FACING)) {
@@ -314,19 +314,19 @@ class MainActivity : AppCompatActivity() {
                     CameraCharacteristics.LENS_FACING_EXTERNAL -> "EXTERNAL"
                     else -> "UNKNOWN"
                 }
-                report.append("\\nCamera ID: ").append(cameraId).append(" (").append(facing).append(")\\n")
+                report.append("\nCamera ID: ").append(cameraId).append(" (").append(facing).append(")\n")
                 val ranges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
-                report.append("AE FPS ranges: ").append(ranges?.joinToString() ?: "unavailable").append("\\n")
+                report.append("AE FPS ranges: ").append(ranges?.joinToString() ?: "unavailable").append("\n")
                 val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
                 val surfaceSizes = map?.getOutputSizes(SurfaceHolder::class.java)
                 val supports640x360 = surfaceSizes?.any { it.width == 640 && it.height == 360 } == true
-                report.append("640x360 Surface output: ").append(if (supports640x360) "listed" else "not listed").append("\\n")
+                report.append("640x360 Surface output: ").append(if (supports640x360) "listed" else "not listed").append("\n")
                 if (supports640x360 && map != null) {
                     val durationNs = map.getOutputMinFrameDuration(SurfaceHolder::class.java, Size(640, 360))
                     val theoreticalFps = if (durationNs > 0) String.format(java.util.Locale.US, "%.1f", 1_000_000_000.0 / durationNs) else "unknown"
-                    report.append("640x360 minimum frame duration: ").append(durationNs).append(" ns (~").append(theoreticalFps).append(" FPS ceiling for this output alone)\\n")
+                    report.append("640x360 minimum frame duration: ").append(durationNs).append(" ns (~").append(theoreticalFps).append(" FPS ceiling for this output alone)\n")
                 }
-                report.append("Hardware level: ").append(chars.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)).append("\\n")
+                report.append("Hardware level: ").append(chars.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)).append("\n")
             }
             cameraCapabilitiesStatus.text = report.toString()
         } catch (e: Exception) {
