@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import io.agora.rtc2.*
+import io.agora.rtc2.video.CameraCapturerConfiguration
 import io.agora.rtc2.video.VideoCanvas
 import io.agora.rtc2.video.VideoEncoderConfiguration
 
@@ -137,8 +138,8 @@ class MainActivity : AppCompatActivity() {
                 "Capture size: ${stats.captureFrameWidth}×${stats.captureFrameHeight} · Target: ${stats.targetFrameRate} FPS · Loss: ${stats.txPacketLossRate}% · HW encoder: ${stats.hwEncoderAccelerating == 1}"
             runOnUiThread {
                 videoStatsStatus.text = line
-                captureFpsLabel.text = "Camera capture: ${stats.captureFrameRate} / 30 FPS"
-                sentFpsLabel.text = "Agora sending: ${stats.sentFrameRate} / 30 FPS"
+                captureFpsLabel.text = "Camera capture: ${stats.captureFrameRate} / ${requestedFps} FPS target"
+                sentFpsLabel.text = "Agora sending: ${stats.sentFrameRate} / ${requestedFps} FPS target"
                 captureFpsBar.progress = stats.captureFrameRate.coerceIn(0, 30)
                 sentFpsBar.progress = stats.sentFrameRate.coerceIn(0, 30)
             }
@@ -401,6 +402,19 @@ class MainActivity : AppCompatActivity() {
             rtc.setChannelProfile(Constants.CHANNEL_PROFILE_COMMUNICATION)
             rtc.enableVideo()
             val selectedFrameRate = if (requestedFps == 30) VideoEncoderConfiguration.FRAME_RATE.FRAME_RATE_FPS_30 else VideoEncoderConfiguration.FRAME_RATE.FRAME_RATE_FPS_24
+            if (isCameraInput()) {
+                val captureFps = if (requestedFps == 30) 30 else 24
+                val captureConfig = CameraCapturerConfiguration(
+                    CameraCapturerConfiguration.CAMERA_DIRECTION.CAMERA_FRONT,
+                    CameraCapturerConfiguration.CaptureFormat(640, 360, captureFps)
+                )
+                val captureConfigResult = rtc.setCameraCapturerConfiguration(captureConfig)
+                if (captureConfigResult < 0) {
+                    throw IllegalStateException("setCameraCapturerConfiguration failed: $captureConfigResult")
+                }
+            }
+            rtc.enableVideo()
+
             val encoderConfigResult = rtc.setVideoEncoderConfiguration(
                 VideoEncoderConfiguration(
                     640, 360,
