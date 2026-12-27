@@ -2,7 +2,7 @@ name: Build Debug APK
 
 on:
   push:
-    branches: [ main, 'phase2/**', 'rebuild/**', 'migration/**' ]
+    branches: [ main, 'phase2/**', 'rebuild/**', 'migration/**', 'fix/**' ]
   pull_request:
     branches: [ main, 'migration/**' ]
   workflow_dispatch:

@@ -11,8 +11,8 @@ android {
         applicationId = "com.nexus.livekitcameratest"
         minSdk = 31
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.0-agora"
+        versionCode = 5
+        versionName = "2.1-agora-fps"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
