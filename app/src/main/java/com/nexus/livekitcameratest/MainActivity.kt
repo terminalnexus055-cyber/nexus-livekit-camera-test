@@ -42,6 +42,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var message: TextView
     private lateinit var connectButton: Button
     private lateinit var switchButton: Button
+    private lateinit var fpsButton: Button
+    private lateinit var videoStatsStatus: TextView
+    private var requestedFps = 30
 
     private fun isCameraInput() = roleGroup.checkedRadioButtonId == 1
 
@@ -63,7 +66,8 @@ class MainActivity : AppCompatActivity() {
                 connecting = false
                 connectionStatus.text = "Connection: Connected"
                 connectButton.isEnabled = true
-                publishingStatus.text = if (isCameraInput()) "Publishing: Camera track enabled" else "Publishing: Disabled (Video Output)"
+                publishingStatus.text = if (isCameraInput()) "Publishing: Joined; waiting for Agora publish confirmation" else "Publishing: Disabled (Video Output)"
+                if (::fpsButton.isInitialized) fpsButton.isEnabled = false
                 showMessage("Joined channel '$CHANNEL' (UID $uid).")
             }
         }
@@ -92,6 +96,36 @@ class MainActivity : AppCompatActivity() {
                 remoteContainer.removeAllViews()
                 remoteStatus.text = "Incoming video: Remote user left"
             }
+        }
+
+        override fun onLocalVideoStateChanged(source: Constants.VideoSourceType, state: Int, reason: Int) {
+            runOnUiThread {
+                localStatus.text = "Camera state: $state · reason: $reason"
+                if (state == 3) publishingStatus.text = "Publishing: Camera failed (reason $reason)"
+            }
+        }
+
+        override fun onVideoPublishStateChanged(
+            source: Constants.VideoSourceType,
+            channel: String?,
+            oldState: Int,
+            newState: Int,
+            elapseSinceLastState: Int
+        ) {
+            runOnUiThread {
+                publishingStatus.text = "Agora publish state: $newState (from $oldState)"
+                showMessage("Video publish state changed after ${elapseSinceLastState} ms.")
+            }
+        }
+
+        override fun onLocalVideoStats(source: Constants.VideoSourceType, stats: LocalVideoStats) {
+            val line = "Capture: ${stats.captureFrameRate} FPS · Sent: ${stats.sentFrameRate} FPS · Encoder: ${stats.encoderOutputFrameRate} FPS\n" +
+                "Capture size: ${stats.captureFrameWidth}×${stats.captureFrameHeight} · Target: ${stats.targetFrameRate} FPS · Loss: ${stats.txPacketLossRate}% · HW encoder: ${stats.hwEncoderAccelerating == 1}"
+            runOnUiThread { videoStatsStatus.text = line }
+        }
+
+        override fun onConnectionStateChanged(state: Int, reason: Int) {
+            runOnUiThread { connectionStatus.text = "Connection state: $state · reason: $reason" }
         }
 
         override fun onError(err: Int) {
@@ -168,6 +202,21 @@ class MainActivity : AppCompatActivity() {
         roleGroup.setOnCheckedChangeListener { _, _ -> updateModeUi() }
         root.addView(roleGroup)
 
+        fpsButton = Button(this).apply {
+            text = "Camera target: 30 FPS · tap for 24 FPS fallback"
+            setOnClickListener {
+                if (!connected && !connecting) {
+                    requestedFps = if (requestedFps == 30) 24 else 30
+                    text = if (requestedFps == 30) {
+                        "Camera target: 30 FPS · tap for 24 FPS fallback"
+                    } else {
+                        "Camera target: 24 FPS fallback · tap for 30 FPS"
+                    }
+                }
+            }
+        }
+        root.addView(fpsButton, matchWrap(52))
+
         root.addView(label("Incoming live video", 14f, true, 10))
         remoteContainer = videoBox(root, 220)
         remoteStatus = label("Incoming video: Waiting for remote user", 13f, false)
@@ -182,6 +231,8 @@ class MainActivity : AppCompatActivity() {
         root.addView(publishingStatus)
         root.addView(localStatus)
         root.addView(remoteStatus)
+        videoStatsStatus = label("Capture: waiting for Agora statistics", 13f, false, 6)
+        root.addView(videoStatsStatus)
 
         switchButton = Button(this).apply {
             text = "Switch camera"
@@ -271,14 +322,18 @@ class MainActivity : AppCompatActivity() {
             engine = rtc
             rtc.setChannelProfile(Constants.CHANNEL_PROFILE_COMMUNICATION)
             rtc.enableVideo()
-            rtc.setVideoEncoderConfiguration(
+            val selectedFrameRate = if (requestedFps == 30) VideoEncoderConfiguration.FRAME_RATE.FRAME_RATE_FPS_30 else VideoEncoderConfiguration.FRAME_RATE.FRAME_RATE_FPS_24
+            val encoderConfigResult = rtc.setVideoEncoderConfiguration(
                 VideoEncoderConfiguration(
                     640, 360,
-                    VideoEncoderConfiguration.FRAME_RATE.FRAME_RATE_FPS_15,
+                    selectedFrameRate,
                     VideoEncoderConfiguration.STANDARD_BITRATE,
                     VideoEncoderConfiguration.ORIENTATION_MODE.ORIENTATION_MODE_ADAPTIVE
                 )
             )
+            if (encoderConfigResult < 0) {
+                throw IllegalStateException("setVideoEncoderConfiguration failed: $encoderConfigResult")
+            }
 
             if (isCameraInput()) {
                 val view = SurfaceView(this)
@@ -325,7 +380,9 @@ class MainActivity : AppCompatActivity() {
         connecting = false
         remoteUid = null
         if (::connectButton.isInitialized) connectButton.isEnabled = true
+        if (::fpsButton.isInitialized) fpsButton.isEnabled = true
         if (::connectionStatus.isInitialized) connectionStatus.text = "Connection: Disconnected"
+        if (::videoStatsStatus.isInitialized) videoStatsStatus.text = "Capture: waiting for Agora statistics"
         if (::publishingStatus.isInitialized) publishingStatus.text =
             if (isCameraInput()) "Publishing: Not publishing" else "Publishing: Disabled (Video Output)"
         if (::localStatus.isInitialized) localStatus.text = "Camera: Stopped"
