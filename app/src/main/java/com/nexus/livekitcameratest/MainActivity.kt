@@ -44,6 +44,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var switchButton: Button
     private lateinit var fpsButton: Button
     private lateinit var videoStatsStatus: TextView
+    private lateinit var captureFpsLabel: TextView
+    private lateinit var sentFpsLabel: TextView
+    private lateinit var captureFpsBar: ProgressBar
+    private lateinit var sentFpsBar: ProgressBar
     private var requestedFps = 30
 
     private fun isCameraInput() = roleGroup.checkedRadioButtonId == 1
@@ -121,7 +125,13 @@ class MainActivity : AppCompatActivity() {
         override fun onLocalVideoStats(source: Constants.VideoSourceType, stats: LocalVideoStats) {
             val line = "Capture: ${stats.captureFrameRate} FPS · Sent: ${stats.sentFrameRate} FPS · Encoder: ${stats.encoderOutputFrameRate} FPS\n" +
                 "Capture size: ${stats.captureFrameWidth}×${stats.captureFrameHeight} · Target: ${stats.targetFrameRate} FPS · Loss: ${stats.txPacketLossRate}% · HW encoder: ${stats.hwEncoderAccelerating == 1}"
-            runOnUiThread { videoStatsStatus.text = line }
+            runOnUiThread {
+                videoStatsStatus.text = line
+                captureFpsLabel.text = "Camera capture: ${stats.captureFrameRate} / 30 FPS"
+                sentFpsLabel.text = "Agora sending: ${stats.sentFrameRate} / 30 FPS"
+                captureFpsBar.progress = stats.captureFrameRate.coerceIn(0, 30)
+                sentFpsBar.progress = stats.sentFrameRate.coerceIn(0, 30)
+            }
         }
 
         override fun onConnectionStateChanged(state: Int, reason: Int) {
@@ -217,6 +227,16 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(fpsButton, matchWrap(52))
 
+        root.addView(label("SPARK 10C PUBLISHER SELF-TEST", 16f, true, 12))
+        root.addView(label("Run this test with only the Spark 10C. UID 10020 and UID 10040 do not need to join. An Agora token and internet connection are still required.", 13f, false))
+        captureFpsLabel = label("Camera capture: waiting for stats", 14f, true, 8)
+        root.addView(captureFpsLabel)
+        captureFpsBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 30; progress = 0 }
+        root.addView(captureFpsBar, matchWrap(18))
+        sentFpsLabel = label("Agora sending: waiting for stats", 14f, true, 8)
+        root.addView(sentFpsLabel)
+        sentFpsBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 30; progress = 0 }
+        root.addView(sentFpsBar, matchWrap(18))
         root.addView(label("Incoming live video", 14f, true, 10))
         remoteContainer = videoBox(root, 220)
         remoteStatus = label("Incoming video: Waiting for remote user", 13f, false)
@@ -242,7 +262,7 @@ class MainActivity : AppCompatActivity() {
 
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         connectButton = Button(this).apply {
-            text = "Connect"
+            text = "Start local publisher test"
             setOnClickListener { onConnectPressed() }
         }
         buttons.addView(connectButton, LinearLayout.LayoutParams(0, dp(56), 1f))
@@ -383,6 +403,10 @@ class MainActivity : AppCompatActivity() {
         if (::fpsButton.isInitialized) fpsButton.isEnabled = true
         if (::connectionStatus.isInitialized) connectionStatus.text = "Connection: Disconnected"
         if (::videoStatsStatus.isInitialized) videoStatsStatus.text = "Capture: waiting for Agora statistics"
+        if (::captureFpsLabel.isInitialized) captureFpsLabel.text = "Camera capture: waiting for stats"
+        if (::sentFpsLabel.isInitialized) sentFpsLabel.text = "Agora sending: waiting for stats"
+        if (::captureFpsBar.isInitialized) captureFpsBar.progress = 0
+        if (::sentFpsBar.isInitialized) sentFpsBar.progress = 0
         if (::publishingStatus.isInitialized) publishingStatus.text =
             if (isCameraInput()) "Publishing: Not publishing" else "Publishing: Disabled (Video Output)"
         if (::localStatus.isInitialized) localStatus.text = "Camera: Stopped"
