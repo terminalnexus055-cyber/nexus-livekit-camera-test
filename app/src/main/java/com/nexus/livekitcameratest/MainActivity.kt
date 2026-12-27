@@ -3,11 +3,15 @@ package com.nexus.livekitcameratest
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.os.Bundle
 import android.text.InputType
 import android.util.TypedValue
 import android.view.View
 import android.view.SurfaceView
+import android.view.SurfaceHolder
+import android.util.Size
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -48,9 +52,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sentFpsLabel: TextView
     private lateinit var captureFpsBar: ProgressBar
     private lateinit var sentFpsBar: ProgressBar
+    private lateinit var cameraCapabilitiesStatus: TextView
+    private lateinit var scanCameraButton: Button
     private var requestedFps = 30
 
     private fun isCameraInput() = roleGroup.checkedRadioButtonId == 1
+
+    private val cameraScanPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scanCameraCapabilities() else showMessage("Camera permission is required to inspect camera capabilities.")
+    }
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -227,6 +237,20 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(fpsButton, matchWrap(52))
 
+        scanCameraButton = Button(this).apply {
+            text = "Scan Spark 10C camera capabilities"
+            setOnClickListener {
+                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    scanCameraCapabilities()
+                } else {
+                    cameraScanPermissionLauncher.launch(Manifest.permission.CAMERA)
+                }
+            }
+        }
+        root.addView(scanCameraButton, matchWrap(52))
+        cameraCapabilitiesStatus = label("Camera2 capabilities: Not scanned", 12f, false, 6)
+        root.addView(cameraCapabilitiesStatus)
+
         root.addView(label("SPARK 10C PUBLISHER SELF-TEST", 16f, true, 12))
         root.addView(label("Run this test with only the Spark 10C. UID 10020 and UID 10040 do not need to join. An Agora token and internet connection are still required.", 13f, false))
         captureFpsLabel = label("Camera capture: waiting for stats", 14f, true, 8)
@@ -274,6 +298,40 @@ class MainActivity : AppCompatActivity() {
 
         message = label("Enter your Agora App ID and temporary token to begin.", 13f, false, 8)
         root.addView(message)
+    }
+
+    private fun scanCameraCapabilities() {
+        if (!::cameraCapabilitiesStatus.isInitialized) return
+        cameraCapabilitiesStatus.text = "Camera2 capabilities: Scanning…"
+        try {
+            val manager = getSystemService(CAMERA_SERVICE) as CameraManager
+            val report = StringBuilder("Camera2 static capability report\\n")
+            for (cameraId in manager.cameraIdList) {
+                val chars = manager.getCameraCharacteristics(cameraId)
+                val facing = when (chars.get(CameraCharacteristics.LENS_FACING)) {
+                    CameraCharacteristics.LENS_FACING_FRONT -> "FRONT"
+                    CameraCharacteristics.LENS_FACING_BACK -> "BACK"
+                    CameraCharacteristics.LENS_FACING_EXTERNAL -> "EXTERNAL"
+                    else -> "UNKNOWN"
+                }
+                report.append("\\nCamera ID: ").append(cameraId).append(" (").append(facing).append(")\\n")
+                val ranges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+                report.append("AE FPS ranges: ").append(ranges?.joinToString() ?: "unavailable").append("\\n")
+                val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                val surfaceSizes = map?.getOutputSizes(SurfaceHolder::class.java)
+                val supports640x360 = surfaceSizes?.any { it.width == 640 && it.height == 360 } == true
+                report.append("640x360 Surface output: ").append(if (supports640x360) "listed" else "not listed").append("\\n")
+                if (supports640x360 && map != null) {
+                    val durationNs = map.getOutputMinFrameDuration(SurfaceHolder::class.java, Size(640, 360))
+                    val theoreticalFps = if (durationNs > 0) String.format(java.util.Locale.US, "%.1f", 1_000_000_000.0 / durationNs) else "unknown"
+                    report.append("640x360 minimum frame duration: ").append(durationNs).append(" ns (~").append(theoreticalFps).append(" FPS ceiling for this output alone)\\n")
+                }
+                report.append("Hardware level: ").append(chars.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)).append("\\n")
+            }
+            cameraCapabilitiesStatus.text = report.toString()
+        } catch (e: Exception) {
+            cameraCapabilitiesStatus.text = "Camera2 scan failed: ${e.javaClass.simpleName}: ${e.message}"
+        }
     }
 
     private fun videoBox(root: LinearLayout, height: Int): FrameLayout {
