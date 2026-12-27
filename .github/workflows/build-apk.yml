@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main, 'phase2/**', 'rebuild/**', 'migration/**', 'fix/**' ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, 'migration/**' ]
   workflow_dispatch:
 
 jobs:
