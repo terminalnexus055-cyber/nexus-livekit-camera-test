@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import io.agora.rtc2.*
+import io.agora.rtc2.video.CameraCapturerConfiguration
 import io.agora.rtc2.video.VideoCanvas
 import io.agora.rtc2.video.VideoEncoderConfiguration
 
@@ -54,7 +55,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sentFpsBar: ProgressBar
     private lateinit var cameraCapabilitiesStatus: TextView
     private lateinit var scanCameraButton: Button
-    private var requestedFps = 30
+    private var requestedFps = 24
 
     private fun isCameraInput() = roleGroup.checkedRadioButtonId == 1
 
@@ -137,8 +138,8 @@ class MainActivity : AppCompatActivity() {
                 "Capture size: ${stats.captureFrameWidth}×${stats.captureFrameHeight} · Target: ${stats.targetFrameRate} FPS · Loss: ${stats.txPacketLossRate}% · HW encoder: ${stats.hwEncoderAccelerating == 1}"
             runOnUiThread {
                 videoStatsStatus.text = line
-                captureFpsLabel.text = "Camera capture: ${stats.captureFrameRate} / 30 FPS"
-                sentFpsLabel.text = "Agora sending: ${stats.sentFrameRate} / 30 FPS"
+                captureFpsLabel.text = "Camera capture: ${stats.captureFrameRate} / ${requestedFps} FPS target"
+                sentFpsLabel.text = "Agora sending: ${stats.sentFrameRate} / ${requestedFps} FPS target"
                 captureFpsBar.progress = stats.captureFrameRate.coerceIn(0, 30)
                 sentFpsBar.progress = stats.sentFrameRate.coerceIn(0, 30)
             }
@@ -223,17 +224,8 @@ class MainActivity : AppCompatActivity() {
         root.addView(roleGroup)
 
         fpsButton = Button(this).apply {
-            text = "Camera target: 30 FPS · tap for 24 FPS fallback"
-            setOnClickListener {
-                if (!connected && !connecting) {
-                    requestedFps = if (requestedFps == 30) 24 else 30
-                    text = if (requestedFps == 30) {
-                        "Camera target: 30 FPS · tap for 24 FPS fallback"
-                    } else {
-                        "Camera target: 24 FPS fallback · tap for 30 FPS"
-                    }
-                }
-            }
+            text = "Camera target locked: 24 FPS"
+            isEnabled = false
         }
         root.addView(fpsButton, matchWrap(52))
 
@@ -399,8 +391,20 @@ class MainActivity : AppCompatActivity() {
             val rtc = RtcEngine.create(config)
             engine = rtc
             rtc.setChannelProfile(Constants.CHANNEL_PROFILE_COMMUNICATION)
-            rtc.enableVideo()
-            val selectedFrameRate = if (requestedFps == 30) VideoEncoderConfiguration.FRAME_RATE.FRAME_RATE_FPS_30 else VideoEncoderConfiguration.FRAME_RATE.FRAME_RATE_FPS_24
+            val selectedFrameRate = VideoEncoderConfiguration.FRAME_RATE.FRAME_RATE_FPS_24
+            // Configure capture and encoding BEFORE enabling video so Agora initializes
+            // the camera with the requested format rather than changing it after startup.
+            if (isCameraInput()) {
+                val captureConfig = CameraCapturerConfiguration(
+                    CameraCapturerConfiguration.CAMERA_DIRECTION.CAMERA_FRONT,
+                    CameraCapturerConfiguration.CaptureFormat(640, 360, 24)
+                )
+                val captureConfigResult = rtc.setCameraCapturerConfiguration(captureConfig)
+                if (captureConfigResult < 0) {
+                    throw IllegalStateException("setCameraCapturerConfiguration failed: $captureConfigResult")
+                }
+            }
+
             val encoderConfigResult = rtc.setVideoEncoderConfiguration(
                 VideoEncoderConfiguration(
                     640, 360,
@@ -412,6 +416,9 @@ class MainActivity : AppCompatActivity() {
             if (encoderConfigResult < 0) {
                 throw IllegalStateException("setVideoEncoderConfiguration failed: $encoderConfigResult")
             }
+
+            // Enable video only after the camera capturer and encoder are configured.
+            rtc.enableVideo()
 
             if (isCameraInput()) {
                 val view = SurfaceView(this)
