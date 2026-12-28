@@ -24,6 +24,7 @@ import io.agora.rtc2.video.VideoEncoderConfiguration
 class MainActivity : AppCompatActivity() {
     companion object {
         private const val CHANNEL = "nexus-camera-test"
+        private const val AI_WORKER_UID = 10020
         private const val AGORA_APP_ID = "dfbcd0c49e134b98913d00763ca124a4"
         private const val PREFS = "nexus_agora_settings"
         private const val PREF_APP_ID = "agora_app_id"
@@ -89,8 +90,12 @@ class MainActivity : AppCompatActivity() {
 
         override fun onUserJoined(uid: Int, elapsed: Int) {
             runOnUiThread {
+                if (uid != AI_WORKER_UID) {
+                    showMessage("Remote UID $uid joined; waiting for AI worker UID $AI_WORKER_UID.")
+                    return@runOnUiThread
+                }
                 remoteUid = uid
-                remoteStatus.text = "Incoming video: Remote user $uid joined; waiting for first frame"
+                remoteStatus.text = "AI return: Lightning UID $uid joined; waiting for processed frames"
                 val view = SurfaceView(this@MainActivity)
                 remoteContainer.removeAllViews()
                 remoteContainer.addView(view, FrameLayout.LayoutParams(-1, -1))
@@ -100,16 +105,20 @@ class MainActivity : AppCompatActivity() {
 
         override fun onFirstRemoteVideoFrame(uid: Int, width: Int, height: Int, elapsed: Int) {
             runOnUiThread {
-                remoteStatus.text = "Incoming video: Receiving ${width}x${height} from UID $uid"
-                showMessage("Remote video frames are arriving.")
+                if (uid == AI_WORKER_UID) {
+                    remoteStatus.text = "AI return: Receiving processed ${width}x${height} from Lightning UID $uid"
+                    showMessage("AI-processed remote video frames are arriving.")
+                }
             }
         }
 
         override fun onUserOffline(uid: Int, reason: Int) {
             runOnUiThread {
-                if (remoteUid == uid) remoteUid = null
-                remoteContainer.removeAllViews()
-                remoteStatus.text = "Incoming video: Remote user left"
+                if (uid == AI_WORKER_UID) {
+                    if (remoteUid == uid) remoteUid = null
+                    remoteContainer.removeAllViews()
+                    remoteStatus.text = "AI return: Lightning worker disconnected"
+                }
             }
         }
 
@@ -243,8 +252,8 @@ class MainActivity : AppCompatActivity() {
         cameraCapabilitiesStatus = label("Camera2 capabilities: Not scanned", 12f, false, 6)
         root.addView(cameraCapabilitiesStatus)
 
-        root.addView(label("SPARK 10C PUBLISHER SELF-TEST", 16f, true, 12))
-        root.addView(label("Run this test with only the Spark 10C. UID 10020 and UID 10040 do not need to join. An Agora token and internet connection are still required.", 13f, false))
+        root.addView(label("SPARK 10C — CAMERA + AI RETURN MONITOR", 16f, true, 12))
+        root.addView(label("Use Spark 10C UID 10010 to publish the original camera. Lightning UID 10020 returns the AI-processed video to this same phone. Spark 40C UID 10040 is not required for this test.", 13f, false))
         captureFpsLabel = label("Camera capture: waiting for stats", 14f, true, 8)
         root.addView(captureFpsLabel)
         captureFpsBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 30; progress = 0 }
@@ -253,11 +262,11 @@ class MainActivity : AppCompatActivity() {
         root.addView(sentFpsLabel)
         sentFpsBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 30; progress = 0 }
         root.addView(sentFpsBar, matchWrap(18))
-        root.addView(label("Incoming live video", 14f, true, 10))
+        root.addView(label("AI-PROCESSED RETURN FROM LIGHTNING (UID 10020)", 14f, true, 10))
         remoteContainer = videoBox(root, 220)
-        remoteStatus = label("Incoming video: Waiting for remote user", 13f, false)
+        remoteStatus = label("AI return: Waiting for Lightning UID 10020", 13f, false)
 
-        root.addView(label("Local camera preview", 14f, true, 10))
+        root.addView(label("ORIGINAL SPARK 10C CAMERA PREVIEW", 14f, true, 10))
         localContainer = videoBox(root, 150)
 
         connectionStatus = label("Connection: Disconnected", 15f, true, 10)
@@ -278,7 +287,7 @@ class MainActivity : AppCompatActivity() {
 
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         connectButton = Button(this).apply {
-            text = "Start local publisher test"
+            text = "Start Camera + AI Return"
             setOnClickListener { onConnectPressed() }
         }
         buttons.addView(connectButton, LinearLayout.LayoutParams(0, dp(56), 1f))
@@ -475,7 +484,7 @@ class MainActivity : AppCompatActivity() {
         if (::publishingStatus.isInitialized) publishingStatus.text =
             if (isCameraInput()) "Publishing: Not publishing" else "Publishing: Disabled (Video Output)"
         if (::localStatus.isInitialized) localStatus.text = "Camera: Stopped"
-        if (::remoteStatus.isInitialized) remoteStatus.text = "Incoming video: Waiting for remote user"
+        if (::remoteStatus.isInitialized) remoteStatus.text = "AI return: Waiting for Lightning UID 10020"
         if (::localContainer.isInitialized) localContainer.removeAllViews()
         if (::remoteContainer.isInitialized) remoteContainer.removeAllViews()
         showMessage("Disconnected.")
